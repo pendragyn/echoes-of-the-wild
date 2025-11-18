@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Echoes of the Wild</title>
+<style>
+  body { margin:0; overflow:hidden; background:#000; touch-action:manipulation; image-rendering:pixelated; }
+  canvas { display:block; }
+  #ui { position:absolute; top:15px; left:15px; color:#a0f0d0; font:700 22px Arial; pointer-events:none; z-index:10; text-shadow:0 0 10px #000; }
+  #joy { position:absolute; bottom:40px; left:40px; width:180px; height:180px; background:rgba(255,255,255,0.1); border:4px solid #0ff; border-radius:50%; }
+  #pulse { position:absolute; bottom:40px; right:40px; width:140px; height:140px; background:radial-gradient(#0ff,#00a); border-radius:50%; box-shadow:0 0 30px #0ff; }
+  #title { position:absolute; inset:0; background:linear-gradient(#001a0f,#000); color:#0ff; display:flex; flex-direction:column; justify-content:center; align-items:center; font:700 48px Arial; text-align:center; text-shadow:0 0 20px #0ff; z-index:20; }
+  button { margin-top:30px; padding:15px 40px; font:700 28px Arial; background:#0ff; color:#000; border:none; border-radius:50px; cursor:pointer; box-shadow:0 0 20px #0ff; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">Energy: <span id="e">100</span>% | Echoes: <span id="s">0</span></div>
+<div id="joy"></div>
+<div id="pulse" ontouchstart="pulse()"></div>
+
+<div id="title">
+  Echoes of the Wild
+  <div style="font-size:24px;margin:20px;color:#8ff">Feel the pulse of the forest</div>
+  <button onclick="start()">Enter the Wild</button>
+</div>
+
+<script>
+const c = document.getElementById('c'), ctx = c.getContext('2d');
+let w = c.width = innerWidth, h = c.height = innerHeight;
+addEventListener('resize', () => { w = c.width = innerWidth; h = c.height = innerHeight; });
+
+const title = document.getElementById('title');
+let audioCtx;
+let keys = {};
+
+function start() { title.style.display = 'none'; initAudio(); requestAnimationFrame(loop); }
+
+function initAudio() { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+function playPulse() {
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(1200, audioCtx.currentTime);
+  o.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.6);
+  g.connect(audioCtx.destination); o.connect(g);
+  g.gain.setValueAtTime(0.4, audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6);
+  o.start(); o.stop(audioCtx.currentTime + 0.6);
+}
+
+let px = w/2, py = h/2, energy = 100, score = 0, dayTime = 0;
+let trees = [], creatures = [], pulses = [];
+let touchX = 0, touchY = 0;
+
+// Touch joystick
+document.getElementById('joy').addEventListener('touchstart', e => { e.preventDefault(); joy(e); });
+document.getElementById('joy').addEventListener('touchmove', e => { e.preventDefault(); joy(e); });
+document.getElementById('joy').addEventListener('touchend', () => { touchX = touchY = 0; });
+function joy(e) {
+  const r = e.target.getBoundingClientRect();
+  touchX = (e.touches[0].clientX - r.left - 90) / 90;
+  touchY = (e.touches[0].clientY - r.top - 90) / 90;
+  if (Math.hypot(touchX, touchY) > 1) { const m = Math.hypot(touchX, touchY); touchX /= m; touchY /= m; }
+}
+
+function pulse() {
+  if (energy < 20 || pulses.length > 5) return;
+  energy -= 20; playPulse();
+  pulses.push({ x: px, y: py, r: 0, alpha: 1 });
+}
+
+addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.key === ' ') pulse(); });
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+for (let i = 0; i < 500; i++) trees.push({ x: Math.random()*8000-4000, y: Math.random()*8000-4000, h: 30+Math.random()*50 });
+for (let i = 0; i < 60; i++) creatures.push({ x: Math.random()*6000-3000, y: Math.random()*6000-3000, scared: 0 });
+
+let best = localStorage.getItem('echoesBest') || 0;
+if (best > 0) document.getElementById('ui').innerHTML += ` | Best: ${best}`;
+
+let last = 0;
+function loop(t) {
+  const dt = Math.min((t - last)/1000, 0.1); last = t;
+  dayTime += dt * 0.05;
+
+  let vx = touchX, vy = touchY;
+  if (keys.w || keys.arrowup) vy -= 1;
+  if (keys.s || keys.arrowdown) vy +=1;
+  if (keys.a || keys.arrowleft) vx -=1;
+  if (keys.d || keys.arrowright) vx +=1;
+  if (Math.hypot(vx, vy) > 1) { const m = Math.hypot(vx, vy); vx /= m; vy /= m; }
+  px += vx * 180 * dt; py += vy * 180 * dt;
+
+  energy = Math.min(100, energy + 12 * dt);
+
+  pulses.forEach(p => {
+    p.r += 800 * dt;
+    p.alpha -= 1.5 * dt;
+    creatures.forEach(c => {
+      const d = Math.hypot(c.x - p.x, c.y - p.y);
+      if (d < p.r + 15 && d > p.r - 40 && c.scared === 0) {
+        score++; c.scared = 180;
+        if (score > best) { best = score; localStorage.setItem('echoesBest', score); }
+      }
+    });
+  });
+  pulses = pulses.filter(p => p.alpha > 0);
+  creatures.forEach(c => { if (c.scared > 0) c.scared--; });
+
+  const gradient = ctx.createLinearGradient(0, 0, 0, h);
+  const night = Math.sin(dayTime) * 0.5 + 0.5;
+  gradient.addColorStop(0, `hsl(180, 80%, ${30 + night*40}%)`);
+  gradient.addColorStop(1, `hsl(200, 90%, ${10 + night*20}%)`);
+  ctx.fillStyle = gradient; ctx.fillRect(0, 0, w, h);
+
+  const sx = px - w/2, sy = py - h/2;
+
+  ctx.fillStyle = '#0a2a0f';
+  trees.forEach(t => {
+    const tx = t.x - sx, ty = t.y - sy;
+    if (tx > -100 && tx < w+100 && ty > -100 && ty < h+100) {
+      ctx.fillRect(tx-8, ty, 16, t.h);
+      ctx.fillStyle = '#0a4a1f';
+      ctx.beginPath(); ctx.arc(tx, ty-20, 35, 0, 6.28); ctx.fill();
+      ctx.fillStyle = '#0a2a0f';
+    }
+  });
+
+  creatures.forEach(c => {
+    const cx = c.x - sx, cy = c.y - sy;
+    ctx.fillStyle = c.scared ? '#ff3366' : '#ffea80';
+    ctx.beginPath(); ctx.arc(cx, cy, 12, 0, 6.28); ctx.fill();
+  });
+
+  pulses.forEach(p => {
+    ctx.strokeStyle = `rgba(100, 255, 200, ${p.alpha})`;
+    ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.arc(p.x - sx, p.y - sy, p.r, 0, 6.28); ctx.stroke();
+  });
+
+  ctx.fillStyle = '#00ffff';
+  ctx.beginPath(); ctx.arc(w/2, h/2, 16, 0, 6.28); ctx.fill();
+  ctx.strokeStyle = '#00ffff'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(w/2, h/2, 24, 0, 6.28); ctx.stroke();
+
+  document.getElementById('e').textContent = Math.floor(energy);
+  document.getElementById('s').textContent = score;
+
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
